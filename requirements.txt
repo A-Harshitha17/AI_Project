@@ -1,0 +1,19 @@
+# Core Framework
+flask==3.1.0
+flask-cors==5.0.1
+
+# Endee Vector Database
+endee>=0.1.0
+
+# Embeddings
+sentence-transformers==3.4.1
+torch>=2.0.0
+
+# OpenAI (for RAG chat - optional)
+openai>=1.0.0
+
+# Environment & Config
+python-dotenv==1.1.0
+
+# Production Server
+gunicorn==23.0.0
