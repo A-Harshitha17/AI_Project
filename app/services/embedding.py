@@ -5,8 +5,6 @@ Supports text chunking with overlap for document ingestion.
 """
 
 import logging
-from sentence_transformers import SentenceTransformer
-from app.config import Config
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +13,7 @@ class EmbeddingService:
     """
     Generates vector embeddings using sentence-transformers.
     Uses all-MiniLM-L6-v2 (384-dim) by default — open-source, no API key needed.
+    Model is loaded lazily on first use rather than at import time.
     """
 
     _instance = None
@@ -25,9 +24,14 @@ class EmbeddingService:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def __init__(self):
+    def _load_model(self):
+        """Load the embedding model on first use (lazy initialization)."""
         if EmbeddingService._model is not None:
             return
+
+        from app.config import Config
+        from sentence_transformers import SentenceTransformer
+
         try:
             logger.info(f"Loading embedding model: {Config.EMBEDDING_MODEL}...")
             EmbeddingService._model = SentenceTransformer(Config.EMBEDDING_MODEL)
@@ -52,6 +56,7 @@ class EmbeddingService:
         if not text or not text.strip():
             raise ValueError("Input text cannot be empty")
 
+        self._load_model()
         embedding = self._model.encode(text, normalize_embeddings=True)
         return embedding.tolist()
 
@@ -73,6 +78,7 @@ class EmbeddingService:
         if not valid_texts:
             return []
 
+        self._load_model()
         embeddings = self._model.encode(valid_texts, normalize_embeddings=True)
         return embeddings.tolist()
 
@@ -90,6 +96,8 @@ class EmbeddingService:
         Returns:
             list[str]: List of text chunks
         """
+        from app.config import Config
+
         if chunk_size is None:
             chunk_size = Config.CHUNK_SIZE
         if chunk_overlap is None:
@@ -142,5 +150,5 @@ class EmbeddingService:
         return chunks
 
 
-# Global singleton instance
+# Global singleton instance (lightweight — no model loaded yet)
 embedding_service = EmbeddingService()

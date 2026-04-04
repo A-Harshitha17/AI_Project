@@ -5,8 +5,6 @@ vector indexes, upserting embeddings, and performing similarity queries.
 """
 
 import logging
-from endee import Endee, Precision
-from app.config import Config
 
 logger = logging.getLogger(__name__)
 
@@ -27,22 +25,44 @@ class EndeeClient:
             return
         self.client = None
         self.index = None
-        self.config = Config
+        self._config = None
         EndeeClient._initialized = True
 
-    def initialize(self):
+    @property
+    def config(self):
+        """Lazy-load config to avoid import-time side effects."""
+        if self._config is None:
+            from app.config import Config
+            self._config = Config
+        return self._config
+
+    def initialize(self, timeout=3):
         """
         Connect to Endee server and create/get the semantic search index.
         Call this once during application startup.
+
+        Args:
+            timeout (int): Connection timeout in seconds (default: 3s for fast fail)
         """
         try:
+            from endee import Endee, Precision
+            import requests.adapters
+            import urllib3
+
+            # Configure low retries so we fail fast when Endee isn't running
+            urllib3.util.retry.Retry.DEFAULT = urllib3.util.retry.Retry(
+                total=1,
+                backoff_factor=0.5,
+                connect=1,
+            )
+
             # Connect to Endee server
             if self.config.ENDEE_AUTH_TOKEN:
                 self.client = Endee(self.config.ENDEE_AUTH_TOKEN)
             else:
                 self.client = Endee()
 
-            # Set custom base URL if not default
+            # Set custom base URL
             self.client.set_base_url(self.config.ENDEE_BASE_URL)
 
             # Try to get existing index, or create a new one
@@ -64,7 +84,9 @@ class EndeeClient:
             return True
 
         except Exception as e:
-            logger.error(f"Failed to initialize Endee client: {e}")
+            logger.warning(f"Endee not available: {e}")
+            self.client = None
+            self.index = None
             return False
 
     def upsert_vectors(self, vectors_data):
@@ -161,5 +183,5 @@ class EndeeClient:
         return self.client is not None and self.index is not None
 
 
-# Global singleton instance
+# Global singleton instance (lightweight — no connection made yet)
 endee_client = EndeeClient()

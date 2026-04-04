@@ -6,10 +6,6 @@ answer generation for both semantic search and RAG chatbot functionality.
 
 import logging
 import hashlib
-from openai import OpenAI
-from app.config import Config
-from app.services.embedding import embedding_service
-from app.services.endee_client import endee_client
 
 logger = logging.getLogger(__name__)
 
@@ -23,13 +19,24 @@ class RetrievalService:
     """
 
     def __init__(self):
-        self.openai_client = None
-        if Config.OPENAI_API_KEY:
-            try:
-                self.openai_client = OpenAI(api_key=Config.OPENAI_API_KEY)
-                logger.info("OpenAI client initialized for RAG chat")
-            except Exception as e:
-                logger.warning(f"OpenAI client not available: {e}")
+        self._openai_client = None
+        self._openai_initialized = False
+
+    @property
+    def openai_client(self):
+        """Lazy-initialize the OpenAI client on first use."""
+        if not self._openai_initialized:
+            self._openai_initialized = True
+            from app.config import Config
+
+            if Config.OPENAI_API_KEY:
+                try:
+                    from openai import OpenAI
+                    self._openai_client = OpenAI(api_key=Config.OPENAI_API_KEY)
+                    logger.info("OpenAI client initialized for RAG chat")
+                except Exception as e:
+                    logger.warning(f"OpenAI client not available: {e}")
+        return self._openai_client
 
     def ingest_document(self, text, source_name="uploaded_document"):
         """
@@ -43,6 +50,19 @@ class RetrievalService:
         Returns:
             dict: Ingestion result with chunk count and status
         """
+        from app.services.embedding import embedding_service
+        from app.services.endee_client import endee_client
+
+        if not endee_client.is_connected():
+            return {
+                "success": False,
+                "message": (
+                    "Endee vector database is not connected. "
+                    "Start it with: docker compose up -d"
+                ),
+                "chunks": 0,
+            }
+
         try:
             # Step 1: Chunk the text
             chunks = embedding_service.chunk_text(text)
@@ -115,6 +135,21 @@ class RetrievalService:
         Returns:
             dict: Search results with scores and metadata
         """
+        from app.services.embedding import embedding_service
+        from app.services.endee_client import endee_client
+
+        if not endee_client.is_connected():
+            return {
+                "success": False,
+                "query": query,
+                "results": [],
+                "total": 0,
+                "message": (
+                    "Endee vector database is not connected. "
+                    "Start it with: docker compose up -d"
+                ),
+            }
+
         try:
             # Step 1: Generate query embedding
             query_embedding = embedding_service.generate_embedding(query)
@@ -194,6 +229,7 @@ class RetrievalService:
 
             # Step 3: Generate answer using LLM
             if self.openai_client:
+                from app.config import Config
                 answer = self._generate_openai_answer(question, context_text)
                 model_used = Config.OPENAI_MODEL
             else:
@@ -235,6 +271,8 @@ class RetrievalService:
 
     def _generate_openai_answer(self, question, context):
         """Generate an answer using OpenAI's chat completion API."""
+        from app.config import Config
+
         system_prompt = (
             "You are a helpful AI assistant that answers questions based on the "
             "provided context. Use ONLY the information from the context to answer. "
@@ -287,5 +325,5 @@ class RetrievalService:
         return "\n".join(answer_parts)
 
 
-# Global instance
+# Global instance (lightweight — no heavy init at import time)
 retrieval_service = RetrievalService()
